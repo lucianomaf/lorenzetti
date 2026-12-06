@@ -84,6 +84,34 @@ def test_each_event_once_per_pass_and_a_new_order():
         raise AssertionError("--reuse off did not stop when the events ran out")
 
 
+def test_more_than_128_passes_repeat_the_copies():
+    # a synthetic library of 3 events per sample: interactions() only reads the size and the first index of each sample
+    class Lib:
+        def sample(self, name):
+            return {"name": name, "n_events": 3, "first_index": 0 if name == "inclusive" else 3}
+
+    class A:
+        seed, mu, reuse, hard_fraction = 7, 1.0, "on", 0.01
+    K = 1500
+    col = np.ones(10 + K + 10, bool)
+    bc, ev, cp, passes = g.interactions(A, Lib(), col, 10, K, 10)
+    kept = (bc >= 10) & (bc < 10 + K) & (ev < 3)
+    n, P = int(kept.sum()), passes["inclusive"]
+    assert P > 2 * g.N_COPIES, "the test needs more than 256 passes"
+    order = g.copy_order(A.seed)
+    want = np.zeros((g.N_COPIES, 3), np.int64)  # uses of each event in each copy: once per pass, the last pass partial
+    for p in range(P - 1):
+        want[order[p % g.N_COPIES]] += 1
+    got = np.zeros((g.N_COPIES, 3), np.int64)
+    np.add.at(got, (cp[kept], ev[kept]), 1)
+    last = order[(P - 1) % g.N_COPIES]
+    full = np.ones(g.N_COPIES, bool)
+    full[last] = False
+    assert np.array_equal(got[full], want[full]), "a copy is not used once per event in each of its passes"
+    extra = got[last] - want[last]
+    assert extra.sum() == n - 3 * (P - 1) and np.all((extra == 0) | (extra == 1)), "the last pass uses an event twice"
+
+
 def test_warmup_uses_the_copies_of_the_kept_samples():
     class A:
         seed, mu, reuse, hard_fraction = 5, 0.2, "on", 0.00338

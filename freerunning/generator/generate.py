@@ -8,8 +8,9 @@ Method (README.md of this folder):
   in each colliding bunch crossing; each interaction is a hard event with the probability of --hard-fraction (default: the fraction of the marking, in the
   samples.json of the library), an inclusive one otherwise.
 - Events: in the kept orbits each event of a sample is used once per pass, in an order shuffled from the seed (a new shuffle in each pass);
-  pass p uses the symmetry copy copy_order[p] (the event as it is in the first pass, then rotated by k x 2 pi / 64 and reflected between the
-  sides), the same copy in the whole detector; --reuse off stops when a sample runs out. The warm-up before the kept samples and the few
+  pass p uses the symmetry copy copy_order[p % 128] (the event as it is in the first pass, then rotated by k x 2 pi / 64 and reflected
+  between the sides), the same copy in the whole detector; from pass 128 on the copies repeat, each pass still with an order of the events
+  of its own; --reuse off stops when a sample runs out. The warm-up before the kept samples and the few
   bunch crossings after them draw events with replacement, each with a random copy among those the kept samples use, from a random stream
   of their own.
 - Signal: each hit adds counts x pulse(25 (n - m) + phase - t) to sample n (m its bunch crossing, t its time, phase the sampling phase of the
@@ -35,7 +36,7 @@ import cxx  # noqa: E402
 from cells import CLUSTER_DETA, CLUSTER_DPHI, TOWER_LAST, Cells  # noqa: E402
 from library import Library  # noqa: E402
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 N_COPIES = 128
 PHOTOSTAT_WINDOW = 62.5  # ns, TileHitVecToCntTool PhotostatWindow
 TS, NBC = cnd.TS, cnd.NBC
@@ -120,14 +121,12 @@ def interactions(A, lib, colliding, W, K, P):
         if len(b) > N and A.reuse == "off":
             raise SystemExit(f"ERROR: the sequence needs {len(b)} {s['name']} events and the library has {N}; use --reuse on, fewer orbits "
                              "or a lower mu")
-        if len(b) and p[-1] >= N_COPIES:
-            raise SystemExit(f"ERROR: the sequence needs more than {N_COPIES} passes over the {s['name']} events")
         ev = np.empty(len(b), np.int32)
         for pp in np.unique(p):
             m = p == pp
             perm = np.random.default_rng([A.seed, 10, s_i, int(pp)]).permutation(N)
             ev[m] = s["first_index"] + perm[q[m] - pp * N]
-        out_bc.append(b), out_ev.append(ev), out_cp.append(order[p].astype(np.int16))
+        out_bc.append(b), out_ev.append(ev), out_cp.append(order[p % N_COPIES].astype(np.int16))
         passes[s["name"]] = int(p[-1]) + 1 if len(b) else 0
         del q, p, ev
     del bc, hard
@@ -323,7 +322,8 @@ def main(argv=None):
             r[gain][:, c] = np.clip(q, 0, p["top"])
     t_gen = time.time() - t0 - t_read
     write(A, label, info, setup, chan, r, sat, a_n, hit_rows, slots[W:W + K], colliding[W:W + K], ibc, W, K, passes, lib, tail)
-    print(f"{label}: {nch} channels, {A.orbits} orbits, {len(ibc)} interactions (warm-up included); passes {passes}; "
+    print(f"{label}: {nch} channels, {A.orbits} orbits, {len(ibc)} interactions (warm-up included); passes {passes}, "
+          f"passes that repeat a copy {({k: max(0, v - N_COPIES) for k, v in passes.items()})}; "
           f"read {t_read:.1f} s, generated {t_gen:.1f} s -> {A.output}")
     return 0
 
@@ -343,6 +343,7 @@ def write(A, label, info, setup, chan, r, sat, a_n, hit_rows, slots, colliding, 
     par = dict(version=VERSION, commit=git_commit(), command=" ".join(sys.argv), selection=label, seed=A.seed, mu=A.mu, orbits=A.orbits,
                first_slot=A.first_slot, filling_scheme="25ns_2760b_2748_2492_2574_288bpi_13inj_800ns_bs200ns (hllhc_bunch_train_ip1.csv)",
                library=os.path.abspath(A.library), samples=lib.samples, hard_fraction=A.hard_fraction, reuse=A.reuse, passes=passes,
+               copy_repeats={k: max(0, v - N_COPIES) for k, v in passes.items()},
                truth_unit=A.truth_unit, gains=A.gains, tile_tail=A.tile_tail, tile_tail_tau_us=A.tile_tail_tau if tail else None,
                conditions="geometry/data/atlas_conditions_run4", warmup_samples=W,
                tile_pulse=f"CR-RC^{A.crrc_n}, tau {A.crrc_tau:g} ns: h(t) = (t / n tau)^n exp(n (1 - t / n tau)), peak 1 at n tau = "

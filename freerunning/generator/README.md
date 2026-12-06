@@ -15,7 +15,7 @@ python3 generate.py --library <library> --list-cells EMB2                       
 
 From nothing to a sequence: one inclusive block and one hard block of 10 events, a library made of them and one sequence. It
 needs this repository built with GeoModel in the Lorenzetti image and the external files of the v2 detector (`../production/README.md`,
-"Image and build"). A library this small only allows a low mu: each event can be used at most 128 times, once per copy.
+"Image and build"). A library this small only allows a low mu: each event is used once per copy, and past 128 passes the copies repeat.
 
 ```bash
 docker run --rm -it -e HOME=$HOME -v $HOME:$HOME -w $HOME \
@@ -38,7 +38,7 @@ python3 $R/generator/generate.py --library library --cell "LBA14 A8" --mu 0.05 -
 
 On a desktop computer (WSL, 4 threads per block) it took about 1 h 30 min: 55 min for the inclusive block, 2.5 min for the marking,
 29 min for the hard block, 2 min for the library and a few seconds for the sequence. The tests (`tests/run_tests.py`) need a larger
-library, with about 100 inclusive and 100 hard events: with 10 events a sample runs out of its 128 copies.
+library, with about 100 inclusive and 100 hard events.
 
 ## Options
 
@@ -62,7 +62,7 @@ library, with about 100 inclusive and 100 hard events: with 10 events a sample r
 
 | Tree | One entry per | Content |
 |---|---|---|
-| `parameters` (+ `parameters_json`) | key | version, commit, command, seed, mu, orbits, filling scheme, library and samples, hard fraction, passes over the library, options |
+| `parameters` (+ `parameters_json`) | key | version, commit, command, seed, mu, orbits, filling scheme, library and samples, hard fraction, passes over the library and how many of them repeat a copy (`copy_repeats`), options |
 | `channels` | channel | index, identifier, name, subdetector, layer, ring, eta, phi, phase, pedestal, counts per MeV of visible energy and noise sigma of each gain |
 | `samples` | 25 ns sample | `n`, `bcid`, `orbit`, `filled`, `n_interactions`; per channel `r_hg`, `r_lg` (integer counts), `saturated_hg`, `saturated_lg`, `a` (truth) |
 | `hits` | hit in the kept samples | channel, sample, visible energy, time, bunch crossing of origin, library event, copy |
@@ -72,7 +72,7 @@ library, with about 100 inclusive and 100 hard events: with 10 events a sample r
 | Term | Meaning |
 |---|---|
 | marking | the hard-event bits of each inclusive event (1 jet, 2 photon, 4 B hadron with a lepton), written by the `mark` mode of `../production/` |
-| pass | one use of every event of a sample; when the kept samples need more events than the sample has, a new pass starts, with a new order and another copy |
+| pass | one use of every event of a sample; when the kept samples need more events than the sample has, a new pass starts, with a new order and the next copy (from pass 128 on, the copies repeat) |
 | copy | an event rotated by k x 2 pi / 64 in phi, reflected between the two sides, or both: 128 per event, counting the event as it is |
 | ring | the cells that share their conditions: LAr, the same layer and \|eta\|; Tile, the same section, sampling and tower |
 | DSID | the ATLAS dataset identifier of a simulated sample; 800831 is the high-pT minimum-bias sample whose selection `HardFilter` reproduces |
@@ -83,8 +83,9 @@ library, with about 100 inclusive and 100 hard events: with 10 events a sample r
   colliding bunch crossings. Each interaction is hard with probability `--hard-fraction` and inclusive otherwise. By default this is the
   fraction of hard events in the marking of the inclusive production, read from the library.
 - **Events.** In the kept orbits each event of a sample is used once per pass, in an order shuffled from the seed, with a new shuffle in
-  each pass. Pass p uses copy `copy_order[p]`: the event as it is first, then the 127 copies (rotation by k x 2 pi / 64, k = 0..63, and
-  reflection between the sides) in an order from the seed, the same copy in the whole detector. Rotation is exact in Tile, EMB, EMEC and
+  each pass. Pass p uses copy `copy_order[p % 128]`: the event as it is first, then the 127 copies (rotation by k x 2 pi / 64, k = 0..63,
+  and reflection between the sides) in an order from the seed, the same copy in the whole detector. From pass 128 on the copies repeat in
+  the same order, each pass still with a shuffle of its own; `copy_repeats` in the parameters counts those passes. Rotation is exact in Tile, EMB, EMEC and
   the HEC up to |eta| 2.5; the HEC rings of 32 cells rotate by k / 2 cells; the FCal does not rotate. Reflection goes by the identifier, in
   every subdetector. The warm-up (the longest pulse; one orbit with Tile channels; 10 tau with the Tile tail) and the bunch crossings after the kept ones draw events with
   replacement, from a stream of their own. Each takes a random copy among those the kept samples use, so no copy is read for the warm-up
@@ -113,7 +114,7 @@ library, with about 100 inclusive and 100 hard events: with 10 events a sample r
 ## Tests
 
 `python3 tests/run_tests.py <small library> <work folder>`, in the Lorenzetti image (no pytest). They check: the seed; a channel alone
-against the same channel in a tower; one use per pass and a new order in the next one; `--reuse off`; the copies of every ring; the truth
+against the same channel in a tower; one use per pass and a new order in the next one; more than 128 passes, the copies repeating in order; `--reuse off`; the copies of every ring; the truth
 against the hits; the noiseless samples against the pulse of the hits (also with a CR-RC^7); the CR-RC^n (peak, start, formula, end) and the family
 sharing its deposits, with the limits of `--crrc-n` and `--crrc-tau`; the noise (pedestal, sigma, LAr correlation); the zero area of the
 Tile tail; saturation.
