@@ -4,6 +4,7 @@
 # jobs mount it at that same home folder (PROD_HOME). Run on the machine of the build, from anywhere.
 # Usage: bash make_package.sh <output .tgz> [home folder (default $HOME)] [repository folder in it (lorenzetti-geo)] [GeoModel folder
 #        (geomodel)] [geometry dump folder (atlas_geometry)]
+# Links to files outside the packaged folders (the FCal shower libraries, if linked to a copy elsewhere) are stored as the files.
 # It stops if a file the jobs need is missing: the setup of the build, the EMEC field map and the FCal shower libraries in geometry/data
 # (../../../README.md, "Version 2"), the GeoModel libraries and the geometry dump. The ATLAS field map is not in the package: the jobs
 # read it from CVMFS (PROD_FIELD_MAP). Then copy it to EOS and check it there (md5 of a copy brought back with xrdcp; just after xrdcp the
@@ -20,5 +21,16 @@ for f in FCAL1.11 FCAL1.22 FCAL1.2112 FCAL2.11 FCAL2.22 FCAL2.2112; do need $REP
 need $GM/lib
 need $GEO/geometry-ATLAS-P2-RUN4-01-01-00-sim.db
 echo "commit $(git -C $REPO rev-parse --short HEAD)$(git -C $REPO diff --quiet HEAD -- . ':!geometry/data/ec.fieldzv03' || echo ', with local changes')"
-tar czf "$OUT" --exclude=$REPO/.git $REPO $GM $GEO
+# A link whose target is outside the packaged folders (e.g. the FCal shower libraries linked to a copy elsewhere in the home folder)
+# would arrive broken in the job: those go in as the files they point to.
+OUTSIDE=$(mktemp); trap 'rm -f "$OUTSIDE"' EXIT
+find $REPO $GM $GEO -path $REPO/.git -prune -o -type l -print | while read -r l; do
+  t=$(readlink -f "$l") || true
+  case "$t" in "$H/$REPO"/*|"$H/$GM"/*|"$H/$GEO"/*) ;; *) [ -e "$t" ] || { echo "broken link: $H/$l" >&2; exit 1; }; echo "$l" ;; esac
+done > "$OUTSIDE" || exit 1
+TAR=${OUT%.tgz}.tar
+tar cf "$TAR" --exclude=$REPO/.git --exclude-from="$OUTSIDE" $REPO $GM $GEO
+[ -s "$OUTSIDE" ] && tar rhf "$TAR" -T "$OUTSIDE"
+gzip -c "$TAR" > "$OUT" && rm -f "$TAR"
+echo "links to outside the package stored as files: $(wc -l < "$OUTSIDE")"
 echo "$OUT: $(du -h "$OUT" | cut -f1), md5 $(md5sum < "$OUT" | cut -c1-32)"
