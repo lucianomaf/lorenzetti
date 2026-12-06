@@ -22,14 +22,25 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
 
 
-def counts(files, det):
-    ch, n = [], []
-    for f in files:
-        t = c.read_tree(f, f"{det}_channels", ["channel", "n"])
-        ch.append(t["channel"]), n.append(t["n"])
-    ch, n = np.concatenate(ch), np.concatenate(n)
-    u, inv = np.unique(ch, return_inverse=True)
-    return u, np.bincount(inv, weights=n).astype(np.int64)
+def reduce(ch, n):
+    """sum of n per channel, in integers: (sorted channels, sums)"""
+    o = np.argsort(ch, kind="stable")
+    ch, n = ch[o], n[o]
+    first = np.flatnonzero(np.r_[True, ch[1:] != ch[:-1]]) if len(ch) else np.zeros(0, np.int64)
+    return ch[first], np.add.reduceat(n, first) if len(ch) else n
+
+
+def counts(files, det, batch=500):
+    """hits per channel over the blocks, summed batch by batch: memory stays at the channels with hits plus one batch of blocks,
+    whatever the number of blocks (one concatenation of every block reached 39 GB with 20 000 blocks)"""
+    u, n = None, None
+    for i in range(0, len(files), batch):
+        ch, k = ([u], [n]) if u is not None else ([], [])
+        for f in files[i:i + batch]:
+            t = c.read_tree(f, f"{det}_channels", ["channel", "n"])
+            ch.append(t["channel"]), k.append(t["n"].astype(np.int64))
+        u, n = reduce(np.concatenate(ch), np.concatenate(k))
+    return (u, n) if u is not None else (np.zeros(0, np.uint64), np.zeros(0, np.int64))
 
 
 def plan(files, lib, jobs_out, per_piece=160_000_000):
