@@ -104,12 +104,25 @@ def snapshot(path, trees):
         ROOT.RDF.FromNumpy({k: np.ascontiguousarray(v) for k, v in cols.items()}).Snapshot(name, path, list(cols), opts)
 
 
+READ_WAITS = (30, 60, 120, 240)  # seconds between the tries of read_tree
+
+
 def read_tree(path, tree, columns, begin=None, end=None):
+    """columns of a tree as numpy arrays (entries begin to end if given). EOS fails a read now and then (a file that exists does not
+    open for a moment): a failed read is tried again after each wait of READ_WAITS, and only the last failure stops the job."""
+    import time
     import ROOT
-    d = ROOT.RDataFrame(tree, path)
-    if begin is not None:
-        d = d.Range(begin, end)
-    return {k: np.asarray(v) for k, v in d.AsNumpy(list(columns)).items()}
+    for wait in READ_WAITS + (None,):
+        try:
+            d = ROOT.RDataFrame(tree, path)
+            if begin is not None:
+                d = d.Range(begin, end)
+            return {k: np.asarray(v) for k, v in d.AsNumpy(list(columns)).items()}
+        except Exception as e:
+            if wait is None:
+                raise
+            print(f"read of {tree} in {path} failed ({type(e).__name__}: {e}); trying again in {wait} s", file=sys.stderr, flush=True)
+            time.sleep(wait)
 
 
 def read_lines(path):

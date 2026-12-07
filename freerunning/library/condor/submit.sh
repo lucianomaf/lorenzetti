@@ -4,7 +4,9 @@
 # jobs, inside the Lorenzetti image.
 # HTCondor takes at most 20 000 jobs per submission and AFS refuses new files in a folder with about 31 000 entries: the blocks run as a
 # sub-DAG with one node of up to LIB_BLOCKS_PER_NODE blocks (default 10 000) each, written by split_blocks.sh once the events step has
-# made the list of blocks, and every node writes its logs in a folder of its own.
+# made the list of blocks, and every node writes its logs in a folder of its own. The pieces run as a sub-DAG too, one node per piece
+# (split_pieces.sh, from the list of the plan step), so that a piece that fails reruns alone; and every read of a block is tried again
+# when EOS fails it for a moment (common.read_tree).
 # The input list (see ../README.md) must use paths the jobs can read (/eos/...). The code is this checkout of the repository; the work
 # folder (lists, logs, check.txt) must be readable and writable by the jobs (AFS with MY.SendCredential at CERN).
 # The geometry step needs the package of the build (../../production/condor/make_package.sh): its path on EOS, the home folder where the
@@ -35,14 +37,14 @@ sub events.sub "events" events 4000 longlunch "queue"
 sub blocks.sub.in "block \$(name) \$(frhits) \$(marking) \$(first) \$(n)" '@NODE@/block_$(name)' 3000 microcentury \
   "queue name,frhits,marking,first,n from $WORK/@NODE@.csv"  # template: split_blocks.sh writes one per node
 sub plan.sub "plan $PER" plan 4000 tomorrow "queue"
-sub pieces.sub "piece \$(det) \$(j)" 'pieces/piece_$(det)_$(j)' 8000 tomorrow "queue det,j from $WORK/pieces.csv"
+sub pieces.sub "piece \$(det) \$(j)" 'pieces/piece_$(det)_$(j)' 24000 tomorrow "queue"  # one node per piece: split_pieces.sh
 sub cells.sub "cells" cells 4000 tomorrow "queue"
 sub check.sub "check" check 6000 tomorrow "queue"
 printf '%s\n' "JOB geometry $WORK/geometry.sub" "JOB events $WORK/events.sub" "SUBDAG EXTERNAL blocks $WORK/blocks.dag" \
   "SCRIPT PRE blocks $HERE/split_blocks.sh $WORK $PER_NODE" "JOB plan $WORK/plan.sub" \
-  "JOB pieces $WORK/pieces.sub" "JOB cells $WORK/cells.sub" "JOB check $WORK/check.sub" \
+  "SUBDAG EXTERNAL pieces $WORK/pieces.dag" "SCRIPT PRE pieces $HERE/split_pieces.sh $WORK" "JOB cells $WORK/cells.sub" "JOB check $WORK/check.sub" \
   "PARENT events CHILD blocks" "PARENT geometry CHILD cells" "PARENT blocks CHILD plan cells" "PARENT plan CHILD pieces" \
   "PARENT pieces cells CHILD check" \
-  "RETRY geometry 2" "RETRY pieces 2" > "$WORK/library.dag"
+  "RETRY geometry 2" > "$WORK/library.dag"
 cd "$WORK" && condor_submit_dag -f -batch-name "library_$(basename "$OUT")" library.dag
 echo "follow: condor_q -dag -nobatch; result in $WORK/check.txt"
