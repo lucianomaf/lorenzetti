@@ -26,4 +26,10 @@ while IFS=, read -r det j; do
   python3 "$HERE/merge_pieces.py" join "$WORK/split_files.txt" "$LIB" "$det" "$j"
 done < "$WORK/pieces.csv"
 python3 "$HERE/make_support.py" cells "$WORK/block_files.txt" "$LIB"
-python3 "$HERE/check_library.py" "$LIST" "$LIB"
+NR=$(grep -vc '^#' "$LIST"); mkdir -p "$WORK/check"; : > "$WORK/check_files.txt"
+for ((g = 0; g * GROUP < NR; g++)); do
+  P=$(printf '%s/check/partial_%04d.npz' "$WORK" "$g")
+  python3 "$HERE/check_library.py" partial "$LIST" "$g" "$GROUP" "$P"
+  echo "$P" >> "$WORK/check_files.txt"
+done
+python3 "$HERE/check_library.py" final "$WORK/check_files.txt" "$LIB"

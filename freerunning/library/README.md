@@ -57,7 +57,8 @@ The names are those of the folders of the productions already made (`../producti
 | split (one job per group of blocks) | `merge_pieces.py split <block files> <library> <group> <blocks per group> <out.root>` | a temporary file with the hits of the group split by piece, one tree per piece |
 | join (one job per piece) | `merge_pieces.py join <temporary files> <library> <subdetector> <n>` | `per_channel/<subdetector>_<NNN>.root` |
 | cells | `make_support.py cells <block files> <library>` | `tile_cells.csv`, `lar_cells.csv`; checks that every channel with hits is in the geometry list with the same eta and phi, and every ring in the conditions tables; reports the channels per ring against those tables |
-| check | `check_library.py <input list> <library>` | per channel, the number of hits and the energy sum against the FRHITS, read again without the code of the other steps |
+| check partial (one job per group of rows of the input list) | `check_library.py partial <input list> <group> <rows per group> <out.npz>` | the number of hits, the energy sum and the sum of the absolute energy per channel of the FRHITS of the group, read again without the code of the other steps |
+| check | `check_library.py final <list of the partial files> <library>` | the partial sums added and compared per channel with the pieces: `CHECK OK` or the list of differences |
 
 The geometry step needs the build of this repository and the external files of the v2 detector, as the productions
 (`../production/README.md`, "Image and build"). The other steps use only ROOT (PyROOT, `RDataFrame`) and numpy, as in the Lorenzetti

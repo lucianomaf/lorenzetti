@@ -8,7 +8,9 @@
 # the list of the plan step), in two passes with one node per job: split, one job per group of LIB_GROUP_BLOCKS blocks (default 200),
 # writes the hits of the group split by piece into a temporary file in <library>/work/split/; join, one job per piece, joins its share of
 # every temporary file. No job holds more than a group of blocks or one piece, so they fit in ordinary slots (about 4 and 12 GB); and
-# every read is tried again when EOS fails it for a moment (common.read_tree).
+# every read is tried again when EOS fails it for a moment (common.read_tree). The check runs the same way (split_check.sh): one partial
+# job per group of LIB_GROUP_BLOCKS rows of the input list sums its FRHITS per channel into <library>/work/check/, and the final job adds
+# them and compares with the pieces.
 # The input list (see ../README.md) must use paths the jobs can read (/eos/...). The code is this checkout of the repository; the work
 # folder (lists, logs, check.txt) must be readable and writable by the jobs (AFS with MY.SendCredential at CERN).
 # The geometry step needs the package of the build (../../production/condor/make_package.sh): its path on EOS, the home folder where the
@@ -22,7 +24,7 @@ PER=${8:-160000000}; EXTRA=${9:-}
 CODE=$(dirname "$HERE")
 PER_NODE=${LIB_BLOCKS_PER_NODE:-10000}
 GROUP=${LIB_GROUP_BLOCKS:-200}
-mkdir -p "$WORK/logs/pieces"
+mkdir -p "$WORK/logs/pieces" "$WORK/logs/check"
 cp "$LIST" "$WORK/list.csv"
 common() {
   printf '%s\n' "universe = vanilla" "executable = $HERE/lib_job.sh" "log = $WORK/logs/dag.log" \
@@ -43,10 +45,12 @@ sub plan.sub "plan $PER" plan 4000 tomorrow "queue"
 sub split.sub "split \$(g) $GROUP" 'pieces/split_$(g)' 4000 microcentury "queue"  # one node per group: split_pieces.sh
 sub join.sub "join \$(det) \$(j)" 'pieces/join_$(det)_$(j)' 12000 longlunch "queue"  # one node per piece: split_pieces.sh
 sub cells.sub "cells" cells 4000 tomorrow "queue"
-sub check.sub "check" check 6000 tomorrow "queue"
+sub check_partial.sub "check_partial \$(g) $GROUP" 'check/partial_$(g)' 4000 microcentury "queue"  # one node per group: split_check.sh
+sub check_final.sub "check" check 12000 longlunch "queue"
 printf '%s\n' "JOB geometry $WORK/geometry.sub" "JOB events $WORK/events.sub" "SUBDAG EXTERNAL blocks $WORK/blocks.dag" \
   "SCRIPT PRE blocks $HERE/split_blocks.sh $WORK $PER_NODE" "JOB plan $WORK/plan.sub" \
-  "SUBDAG EXTERNAL pieces $WORK/pieces.dag" "SCRIPT PRE pieces $HERE/split_pieces.sh $WORK $OUT $GROUP" "JOB cells $WORK/cells.sub" "JOB check $WORK/check.sub" \
+  "SUBDAG EXTERNAL pieces $WORK/pieces.dag" "SCRIPT PRE pieces $HERE/split_pieces.sh $WORK $OUT $GROUP" "JOB cells $WORK/cells.sub" \
+  "SUBDAG EXTERNAL check $WORK/check.dag" "SCRIPT PRE check $HERE/split_check.sh $WORK $OUT $GROUP" \
   "PARENT events CHILD blocks" "PARENT geometry CHILD cells" "PARENT blocks CHILD plan cells" "PARENT plan CHILD pieces" \
   "PARENT pieces cells CHILD check" \
   "RETRY geometry 2" > "$WORK/library.dag"

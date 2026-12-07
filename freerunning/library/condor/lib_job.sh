@@ -6,7 +6,7 @@
 # in it) and LIB_FIELD_MAP (default: the map on CVMFS). The jobs read EOS by its mount (/eos), with the Kerberos ticket of the job passed
 # into the image (the ROOT of the image has no xrootd), and write it with xrdcp.
 # Usage: lib_job.sh geometry | events | block <name> <FRHITS> <marking> <first index> <events> | plan <hits per piece> |
-#        split <group> <blocks per group> | join <subdetector> <n> | cells | check
+#        split <group> <blocks per group> | join <subdetector> <n> | cells | check_partial <group> <rows per group> | check
 set -u
 STEP=$1; shift
 W=${_CONDOR_SCRATCH_DIR:-$PWD}/libjob
@@ -62,9 +62,14 @@ case $STEP in
     cat "$W/cells.txt"; cp "$W/cells.txt" "$LIB_WORK/cells.txt"
     for f in tile_cells.csv lar_cells.csv; do put "$W/lib/support/$f" "$LIB_OUT/support/$f" || exit 3; done
     exit $e ;;
+  check_partial)
+    P=$(printf 'partial_%04d.npz' "$1"); DEST=$LIB_OUT/work/check/$P
+    if xrdfs eosuser.cern.ch stat "$DEST" > /dev/null 2>&1; then echo "$P already on EOS"; exit 0; fi
+    py "$LIB_CODE/check_library.py" partial "$LIB_WORK/list.csv" "$1" "$2" "$W/$P" || exit 2
+    put "$W/$P" "$DEST" || exit 3 ;;
   check)
     for f in samples.json per_channel_index.json; do xrdcp -f -s "$URL$LIB_OUT/support/$f" "$W/lib/support/" || exit 1; done
-    py "$LIB_CODE/check_library.py" "$LIB_WORK/list.csv" "$W/lib" "$LIB_OUT/per_channel" > "$W/check.txt"; e=$?
+    py "$LIB_CODE/check_library.py" final "$LIB_WORK/check_files.txt" "$W/lib" "$LIB_OUT/per_channel" > "$W/check.txt"; e=$?
     cat "$W/check.txt"; cp "$W/check.txt" "$LIB_WORK/check.txt"; exit $e ;;
   *) echo "unknown step $STEP"; exit 1 ;;
 esac
