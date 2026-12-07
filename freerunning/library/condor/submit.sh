@@ -4,9 +4,11 @@
 # jobs, inside the Lorenzetti image.
 # HTCondor takes at most 20 000 jobs per submission and AFS refuses new files in a folder with about 31 000 entries: the blocks run as a
 # sub-DAG with one node of up to LIB_BLOCKS_PER_NODE blocks (default 10 000) each, written by split_blocks.sh once the events step has
-# made the list of blocks, and every node writes its logs in a folder of its own. The pieces run as a sub-DAG too, one node per piece
-# (split_pieces.sh, from the list of the plan step), so that a piece that fails reruns alone; and every read of a block is tried again
-# when EOS fails it for a moment (common.read_tree).
+# made the list of blocks, and every node writes its logs in a folder of its own. The pieces run as a sub-DAG too (split_pieces.sh, from
+# the list of the plan step), in two passes with one node per job: split, one job per group of LIB_GROUP_BLOCKS blocks (default 200),
+# writes the hits of the group split by piece into a temporary file in <library>/work/split/; join, one job per piece, joins its share of
+# every temporary file. No job holds more than a group of blocks or one piece, so they fit in ordinary slots (about 4 and 12 GB); and
+# every read is tried again when EOS fails it for a moment (common.read_tree).
 # The input list (see ../README.md) must use paths the jobs can read (/eos/...). The code is this checkout of the repository; the work
 # folder (lists, logs, check.txt) must be readable and writable by the jobs (AFS with MY.SendCredential at CERN).
 # The geometry step needs the package of the build (../../production/condor/make_package.sh): its path on EOS, the home folder where the
@@ -19,6 +21,7 @@ LIST=$(readlink -f "$1"); OUT=${2%/}; WORK=$(mkdir -p "$3" && readlink -f "$3");
 PER=${8:-160000000}; EXTRA=${9:-}
 CODE=$(dirname "$HERE")
 PER_NODE=${LIB_BLOCKS_PER_NODE:-10000}
+GROUP=${LIB_GROUP_BLOCKS:-200}
 mkdir -p "$WORK/logs/pieces"
 cp "$LIST" "$WORK/list.csv"
 common() {
@@ -37,12 +40,13 @@ sub events.sub "events" events 4000 longlunch "queue"
 sub blocks.sub.in "block \$(name) \$(frhits) \$(marking) \$(first) \$(n)" '@NODE@/block_$(name)' 3000 microcentury \
   "queue name,frhits,marking,first,n from $WORK/@NODE@.csv"  # template: split_blocks.sh writes one per node
 sub plan.sub "plan $PER" plan 4000 tomorrow "queue"
-sub pieces.sub "piece \$(det) \$(j)" 'pieces/piece_$(det)_$(j)' 24000 tomorrow "queue"  # one node per piece: split_pieces.sh
+sub split.sub "split \$(g) $GROUP" 'pieces/split_$(g)' 4000 microcentury "queue"  # one node per group: split_pieces.sh
+sub join.sub "join \$(det) \$(j)" 'pieces/join_$(det)_$(j)' 12000 longlunch "queue"  # one node per piece: split_pieces.sh
 sub cells.sub "cells" cells 4000 tomorrow "queue"
 sub check.sub "check" check 6000 tomorrow "queue"
 printf '%s\n' "JOB geometry $WORK/geometry.sub" "JOB events $WORK/events.sub" "SUBDAG EXTERNAL blocks $WORK/blocks.dag" \
   "SCRIPT PRE blocks $HERE/split_blocks.sh $WORK $PER_NODE" "JOB plan $WORK/plan.sub" \
-  "SUBDAG EXTERNAL pieces $WORK/pieces.dag" "SCRIPT PRE pieces $HERE/split_pieces.sh $WORK" "JOB cells $WORK/cells.sub" "JOB check $WORK/check.sub" \
+  "SUBDAG EXTERNAL pieces $WORK/pieces.dag" "SCRIPT PRE pieces $HERE/split_pieces.sh $WORK $OUT $GROUP" "JOB cells $WORK/cells.sub" "JOB check $WORK/check.sub" \
   "PARENT events CHILD blocks" "PARENT geometry CHILD cells" "PARENT blocks CHILD plan cells" "PARENT plan CHILD pieces" \
   "PARENT pieces cells CHILD check" \
   "RETRY geometry 2" > "$WORK/library.dag"

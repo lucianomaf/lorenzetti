@@ -6,7 +6,7 @@
 # in it) and LIB_FIELD_MAP (default: the map on CVMFS). The jobs read EOS by its mount (/eos), with the Kerberos ticket of the job passed
 # into the image (the ROOT of the image has no xrootd), and write it with xrdcp.
 # Usage: lib_job.sh geometry | events | block <name> <FRHITS> <marking> <first index> <events> | plan <hits per piece> |
-#        piece <subdetector> <n> | cells | check
+#        split <group> <blocks per group> | join <subdetector> <n> | cells | check
 set -u
 STEP=$1; shift
 W=${_CONDOR_SCRATCH_DIR:-$PWD}/libjob
@@ -45,9 +45,15 @@ case $STEP in
     py "$LIB_CODE/merge_pieces.py" plan "$LIB_WORK/block_files.txt" "$W/lib" "$W/pieces.csv" "$1" || exit 2
     put "$W/lib/support/per_channel_index.json" "$LIB_OUT/support/per_channel_index.json" || exit 3
     cp "$W/pieces.csv" "$LIB_WORK/pieces.csv" ;;
-  piece)
+  split)
+    G=$(printf 'group_%04d.root' "$1"); DEST=$LIB_OUT/work/split/$G
+    if xrdfs eosuser.cern.ch stat "$DEST" > /dev/null 2>&1; then echo "$G already on EOS"; exit 0; fi
     xrdcp -f -s "$URL$LIB_OUT/support/per_channel_index.json" "$W/lib/support/" || exit 1
-    py "$LIB_CODE/merge_pieces.py" piece "$LIB_WORK/block_files.txt" "$W/lib" "$1" "$2" || exit 2
+    py "$LIB_CODE/merge_pieces.py" split "$LIB_WORK/block_files.txt" "$W/lib" "$1" "$2" "$W/$G" || exit 2
+    put "$W/$G" "$DEST" || exit 3 ;;
+  join)
+    xrdcp -f -s "$URL$LIB_OUT/support/per_channel_index.json" "$W/lib/support/" || exit 1
+    py "$LIB_CODE/merge_pieces.py" join "$LIB_WORK/split_files.txt" "$W/lib" "$1" "$2" || exit 2
     F=$(printf '%s_%03d.root' "$1" "$2")
     put "$W/lib/per_channel/$F" "$LIB_OUT/per_channel/$F" || exit 3 ;;
   cells)

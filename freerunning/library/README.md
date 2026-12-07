@@ -54,7 +54,8 @@ The names are those of the folders of the productions already made (`../producti
 | events | `make_support.py events <input list> <library> <blocks.csv>` | `samples.json`, `productions.json`, `manifest.root` and the list of block jobs |
 | block (one job per block) | `block_to_channels.py <FRHITS> <marking or -> <first index> <events> <out.root>` | the hits of the block by channel, one tree per subdetector, and the channel trees |
 | plan | `merge_pieces.py plan <block files> <library> <pieces.csv> [hits per piece]` | `per_channel_index.json` and the list of piece jobs |
-| piece (one job per piece) | `merge_pieces.py piece <block files> <library> <subdetector> <n>` | `per_channel/<subdetector>_<NNN>.root` |
+| split (one job per group of blocks) | `merge_pieces.py split <block files> <library> <group> <blocks per group> <out.root>` | a temporary file with the hits of the group split by piece, one tree per piece |
+| join (one job per piece) | `merge_pieces.py join <temporary files> <library> <subdetector> <n>` | `per_channel/<subdetector>_<NNN>.root` |
 | cells | `make_support.py cells <block files> <library>` | `tile_cells.csv`, `lar_cells.csv`; checks that every channel with hits is in the geometry list with the same eta and phi, and every ring in the conditions tables; reports the channels per ring against those tables |
 | check | `check_library.py <input list> <library>` | per channel, the number of hits and the energy sum against the FRHITS, read again without the code of the other steps |
 

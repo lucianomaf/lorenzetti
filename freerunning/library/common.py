@@ -108,21 +108,40 @@ READ_WAITS = (30, 60, 120, 240)  # seconds between the tries of read_tree
 
 
 def read_tree(path, tree, columns, begin=None, end=None):
-    """columns of a tree as numpy arrays (entries begin to end if given). EOS fails a read now and then (a file that exists does not
-    open for a moment): a failed read is tried again after each wait of READ_WAITS, and only the last failure stops the job."""
+    """columns of a tree as numpy arrays (entries begin to end if given); path is one file or a list of files, read in that order as one
+    chain. EOS fails a read now and then (a file that exists does not open for a moment): a failed read is tried again after each wait of
+    READ_WAITS, and only the last failure stops the job."""
     import time
     import ROOT
+    src = ROOT.std.vector("string")(list(path)) if isinstance(path, (list, tuple)) else path
     for wait in READ_WAITS + (None,):
         try:
-            d = ROOT.RDataFrame(tree, path)
+            d = ROOT.RDataFrame(tree, src)
             if begin is not None:
                 d = d.Range(begin, end)
             return {k: np.asarray(v) for k, v in d.AsNumpy(list(columns)).items()}
         except Exception as e:
             if wait is None:
                 raise
-            print(f"read of {tree} in {path} failed ({type(e).__name__}: {e}); trying again in {wait} s", file=sys.stderr, flush=True)
+            where = path if isinstance(path, str) else f"{len(path)} files from {path[0]}"
+            print(f"read of {tree} in {where} failed ({type(e).__name__}: {e}); trying again in {wait} s", file=sys.stderr, flush=True)
             time.sleep(wait)
+
+
+def tree_names(path):
+    """names of the trees in a ROOT file, with the waits of read_tree when EOS fails the open"""
+    import time
+    import ROOT
+    for wait in READ_WAITS + (None,):
+        f = ROOT.TFile.Open(path)
+        if f and not f.IsZombie():
+            names = {k.GetName() for k in f.GetListOfKeys() if k.GetClassName() == "TTree"}
+            f.Close()
+            return names
+        if wait is None:
+            raise OSError(f"cannot open {path}")
+        print(f"open of {path} failed; trying again in {wait} s", file=sys.stderr, flush=True)
+        time.sleep(wait)
 
 
 def read_lines(path):

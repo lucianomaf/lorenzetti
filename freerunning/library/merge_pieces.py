@@ -1,16 +1,21 @@
-"""Second step of the free-running library: the block files -> the pieces of per_channel/. Two modes:
+"""Second step of the free-running library: the block files -> the pieces of per_channel/. Three modes:
 
   plan   sums the number of hits of every channel over the blocks and cuts each subdetector into pieces of contiguous whole channels with at
          most <hits per piece> hits (a channel with more hits than that is a piece alone); writes support/per_channel_index.json (per
          subdetector, for each piece: file, first and last channel, number of channels and of hits) and the list of piece jobs
-  piece  builds one piece: for each block, in the order of the global index, reads only the entries of the channels of the piece (the
-         block trees are sorted by channel), joins them with a stable sort by channel (inside a channel the hits stay in event and time
-         order, since the blocks come in index order) and writes per_channel/<subdetector>_<NNN>.root with tree "channels" (channel, start,
-         n) and tree "hits" (event, energy, time); checks the number of hits of every channel against the plan
+  split  first pass, one job per group of blocks: reads the hits of a group of consecutive blocks (one RDataFrame per subdetector for the
+         whole group) and writes one temporary file with one tree "<subdetector>_<NNN>" per piece with hits in the group, the hits of that
+         piece in the order of the blocks (block by block in the order of the global index, and inside a block by channel, event and time)
+  join   second pass, one job per piece: reads the tree of the piece from every temporary file in group order, joins the hits with a stable
+         sort by channel (inside a channel they stay in event and time order) and writes per_channel/<subdetector>_<NNN>.root with tree
+         "channels" (channel, start, n) and tree "hits" (event, energy, time); checks the number of hits of every channel against the plan
 
-Default hits per piece: 160 million, about 1 GB per file (about 6 bytes per hit after compression; 12 bytes per hit in memory).
+Every job keeps only its own share of hits: a group of blocks in split, one piece in join. Reading each block once in its own RDataFrame,
+as the pieces did before, compiled code in ROOT for every block and the memory of a piece grew to tens of GB.
+Default hits per piece: 160 million, about 1 GB per file (about 6 bytes per hit after compression; 20 bytes per hit in memory).
 Usage: python3 merge_pieces.py plan <block files list> <library folder> <pieces.csv> [hits per piece]
-       python3 merge_pieces.py piece <block files list> <library folder> <subdetector> <piece number>
+       python3 merge_pieces.py split <block files list> <library folder> <group number> <blocks per group> <temporary file>
+       python3 merge_pieces.py join <temporary files list> <library folder> <subdetector> <piece number>
 """
 import json
 import os
@@ -69,39 +74,67 @@ def plan(files, lib, jobs_out, per_piece=160_000_000):
             o.write(f"{det},{j}\n")
 
 
-def piece(files, lib, det, j):
+COLUMNS = ("channel", "event", "energy", "time")
+
+
+def split(files, lib, g, size, out):
+    g, size = int(g), int(size)
+    group = files[g * size:(g + 1) * size]
+    assert group, f"group {g} is empty"
+    index = json.load(open(os.path.join(lib, "support", "per_channel_index.json")))
+    trees, nh = {}, 0
+    for det in c.SUBDETECTORS:
+        first = np.array([p["first_channel"] for p in index[det]], dtype=np.uint64)
+        last = np.array([p["last_channel"] for p in index[det]], dtype=np.uint64)
+        h = c.read_tree(group, det, COLUMNS)
+        k = np.searchsorted(first, h["channel"], "right") - 1
+        assert np.all(k >= 0) and np.all(h["channel"] <= last[np.maximum(k, 0)]), f"group {g}: {det} hit outside every piece"
+        o = np.argsort(k, kind="stable")
+        bounds = np.searchsorted(k[o], np.arange(len(first) + 1))
+        for j in range(len(first)):
+            s = o[bounds[j]:bounds[j + 1]]
+            if len(s):  # a piece without hits in the group has no tree (ROOT does not write an empty array)
+                trees[f"{det}_{j:03d}"] = {col: h[col][s] for col in COLUMNS}
+        nh += len(k)
+    c.snapshot(out, trees)
+    print(f"group {g}: {len(group)} blocks, {nh} hits into {len(trees)} pieces")
+
+
+def join(temporaries, lib, det, j):
     j = int(j)
     info = json.load(open(os.path.join(lib, "support", "per_channel_index.json")))[det][j]
-    lo, hi = np.uint64(info["first_channel"]), np.uint64(info["last_channel"])
-    parts = {k: [] for k in ("channel", "event", "energy", "time")}
-    for f in files:
-        t = c.read_tree(f, f"{det}_channels", ["channel", "n"])
-        cum = np.concatenate([[0], np.cumsum(t["n"])])
-        a, b = np.searchsorted(t["channel"], lo, "left"), np.searchsorted(t["channel"], hi, "right")
-        if b > a:
-            h = c.read_tree(f, det, list(parts), int(cum[a]), int(cum[b]))
-            assert h["channel"][0] == t["channel"][a] and h["channel"][-1] == t["channel"][b - 1], f"{f}: entries out of place"
-            for k in parts:
-                parts[k].append(h[k])
-    ch = np.concatenate(parts["channel"])
+    parts = {k: [] for k in COLUMNS}
+    for f in temporaries:
+        if f"{det}_{j:03d}" not in c.tree_names(f):
+            continue  # no hit of the piece in this group
+        h = c.read_tree(f, f"{det}_{j:03d}", COLUMNS)
+        for k in COLUMNS:
+            parts[k].append(h[k])
+        del h
+    ch = np.concatenate(parts.pop("channel"))
     o = np.argsort(ch, kind="stable")
     ch = ch[o]
     u, start, n = np.unique(ch, return_index=True, return_counts=True)
     assert len(u) == info["n_channels"] and int(n.sum()) == info["n_hits"], f"{det} piece {j}: channels or hits differ from the plan"
-    ev = np.concatenate(parts["event"])[o]
-    assert np.all((np.diff(ev) >= 0) | (np.diff(ch) > 0)), "events out of order inside a channel"
+    assert u[0] == info["first_channel"] and u[-1] == info["last_channel"], f"{det} piece {j}: channel range differs from the plan"
+    hits = {}
+    for k in ("event", "energy", "time"):  # one column at a time, so that memory holds one unsorted copy at most
+        hits[k] = np.concatenate(parts.pop(k))[o]
+    assert np.all((np.diff(hits["event"]) >= 0) | (np.diff(ch) > 0)), "events out of order inside a channel"
+    del o, ch
     out = os.path.join(lib, "per_channel", info["file"])
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    c.snapshot(out, {"channels": {"channel": u, "start": start.astype(np.int64), "n": n.astype(np.int64)},
-                     "hits": {"event": ev, "energy": np.concatenate(parts["energy"])[o], "time": np.concatenate(parts["time"])[o]}})
-    print(f"{info['file']}: {len(u)} channels, {len(ch)} hits from {len(files)} blocks")
+    c.snapshot(out, {"channels": {"channel": u, "start": start.astype(np.int64), "n": n.astype(np.int64)}, "hits": hits})
+    print(f"{info['file']}: {len(u)} channels, {int(n.sum())} hits from {len(temporaries)} temporary files")
 
 
 if __name__ == "__main__":
     files = [r[0] for r in c.read_lines(sys.argv[2])]
     if sys.argv[1] == "plan":
         plan(files, *sys.argv[3:])
-    elif sys.argv[1] == "piece":
-        piece(files, *sys.argv[3:])
+    elif sys.argv[1] == "split":
+        split(files, *sys.argv[3:])
+    elif sys.argv[1] == "join":
+        join(files, *sys.argv[3:])
     else:
         sys.exit(__doc__)
