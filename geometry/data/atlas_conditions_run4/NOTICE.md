@@ -26,7 +26,7 @@ Constants: median over the cells of the ring, with the number of cells more than
 | `ua_per_gev_mc` | current per deposited energy of the cell, µA per GeV (1000 / uA2MeV); agrees with Tables 3.2 and 3.3 of ATLAS-TDR-027 (p. 27) | COOL `/LAR/ElecCalibMC/uA2MeV` |
 | `na_per_count_r4_hg` | nA per count of the FEB 2 high gain: `ramp_r4_hg` × DAC2uA | CREST ramp and COOL `/LAR/ElecCalibMC/DAC2uA` |
 | `impedance_ohm` | input impedance of the Phase-II preamplifier, 50 or 25 Ω, from the full scale of the high gain (below) | derived |
-| `eni_na_hg` | equivalent input noise (ENI) of the ALFE2 preamplifier and shaper, high gain, nA: 48 at 50 Ω, 153 at 25 Ω, with the ADC of the test board subtracted; `nan` in the HEC | JINST 19 (2024) C04019, arXiv:2402.08901, Table 1 |
+| `eni_na_hg` | equivalent input noise (ENI) of the ALFE2 preamplifier and shaper, high gain, nA: 48 at 50 Ω, 153 at 25 Ω, with the ADC of the test board subtracted; `nan` in the HEC and FCal | JINST 19 (2024) C04019, arXiv:2402.08901, Table 1 |
 | `noise_mev_hg_mc` | noise per sample of the simulation of the present electronics, high gain, MeV: noise in counts × `adc2mev_hg_mc` | COOL `/LAR/ElecCalibMC/Noise`, tag `LARElecCalibMCNoise-IOVDEP-00`, same global tag and run |
 | `analogue_noise_counts_hg`, `analogue_noise_counts_lg` | analogue noise per sample in counts of the FEB 2, the one the generator uses (below) | derived |
 
@@ -46,7 +46,12 @@ about six times below the published measurements of the Phase-II front end, so t
   EMEC inner wheel and FCal, as in the article (section 2) and in the TDR (pp. 26-27).
 - HEC: its preamplifiers are in the cryostat and are not replaced (ATLAS-TDR-027, pp. 75 and 173), and no noise of its Phase-II chain is
   published; it takes `noise_mev_hg_mc`, the noise of the present electronics, in energy.
-- low gain: the analogue noise of the high gain, in current (in energy in the HEC), so `analogue_noise_counts_lg` =
+- FCal: also `noise_mev_hg_mc`. The ENI depends on the capacitance of the cell and was measured with the 1.5 nF of the EM layers. In
+  current (noise in MeV times `ua_per_gev_mc`), the present noise is 43 nA in the EM barrel front and 128 nA in its middle layer, within
+  10-20% of the ENI of ALFE2 at the same impedance, but 380 nA in the first FCal module: the FCal cells are not those of the measurement.
+  Taking the present noise assumes that the new preamplifier behaves as the present one on the same cell, which is what the EM layers
+  show. The official Run 4 simulation with the COOL global tag also uses the present FCal noise.
+- low gain: the analogue noise of the high gain, in current (in energy in the HEC and FCal), so `analogue_noise_counts_lg` =
   `analogue_noise_counts_hg` × `ramp_r4_hg` / `ramp_r4_lg`. No low-gain ENI is published: this is a lower bound.
 - ADC part: white, 1.22 counts RMS in both gains, the COLUTA ADC with its inputs shorted (IEEE Open J. Solid-State Circuits Soc. 5 (2025),
   doi:10.1109/OJSSCS.2025.3573904, p. 13). It is a constant of the generator, not a column.

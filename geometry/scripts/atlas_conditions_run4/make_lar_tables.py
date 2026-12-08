@@ -99,8 +99,10 @@ print(f"CREST pedestal (value, second field): high {[float(fb(b)[0]) for b in PE
 # board, per input impedance (JINST 19 C04019, Table 1). The impedance of a cell is the one its high-gain full scale shows: the CREST ramp
 # times DAC2uA takes two values of current per count, 0.087 and 0.435 mA over the 24 575 counts above the pedestal, the 0.08 mA (50 ohm)
 # and 0.45 mA (25 ohm) of that table. The HEC keeps its cold preamplifiers (ATLAS-TDR-027, pp. 75 and 173), so the ENI of ALFE2 does not
-# apply to it: it takes the noise of the simulation of the present electronics, in energy. The low gain takes the analogue noise of the
-# high gain, in current (in energy in the HEC): no low-gain ENI is published, so this is a lower bound.
+# apply to it; in the FCal the ENI, measured with the 1.5 nF of the EM layers, does not stand for its cells, whose present noise in current
+# is 2.5 times that of the EM middle layer while in the EM layers the present noise is within 10-20% of the ENI. Both take the noise of
+# the simulation of the present electronics, in energy. The low gain takes the analogue noise of the high gain, in current (in energy in
+# the HEC and FCal): no low-gain ENI is published, so this is a lower bound.
 ENI_NA = {50: 48.0, 25: 153.0}
 HG_COUNTS = 32767 - 8192
 noise_mc = lar.read_noise(one("Noise"))[0]
@@ -119,7 +121,7 @@ for x in cells:
     assert abs(full_scale_ma / 0.087 - 1) < 0.05 or abs(full_scale_ma / 0.435 - 1) < 0.05, (hex(x), full_scale_ma)
     v["impedance_ohm"] = 50.0 if full_scale_ma < 0.2 else 25.0
     v["noise_mev_hg_mc"] = noise_mc[r] * v["adc2mev_hg_mc"]
-    if ring_of[x][0].startswith("HEC"):
+    if ring_of[x][0].startswith(("HEC", "FCal")):
         v["eni_na_hg"] = float("nan")
         v["analogue_noise_counts_hg"] = v["noise_mev_hg_mc"] / (v["adc2mev_hg_mc"] * v["ramp_r4_hg"] / v["ramp_hg_mc"])
     else:

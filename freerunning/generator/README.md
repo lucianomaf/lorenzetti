@@ -103,8 +103,8 @@ library, with about 100 inclusive and 100 hard events.
   (MeV per count of the Run 4 simulation x 0.525), with 40 times fewer counts in the low gain.
 - **Noise and digitisation.** LAr: two independent parts. The analogue one is white Gaussian noise through an AR(4) filter that reproduces
   the correlation of the ring at lags 1-4, with the sigma of the published input noise of the Phase-II preamplifier (the noise of the
-  present electronics in the HEC, whose cold preamplifiers stay); the other is the white noise of the ADC, 1.22 counts. The noise sigma of
-  the `channels` tree is the two in quadrature. The low gain takes the analogue noise of the high gain, a lower bound (sources and
+  present electronics in the HEC, whose cold preamplifiers stay, and in the FCal, whose cells are not those of that measurement); the
+  other is the white noise of the ADC, 1.22 counts. The noise sigma of the `channels` tree is the two in quadrature. The low gain takes the analogue noise of the high gain, a lower bound (sources and
   limits in the `NOTICE.md` of the tables). Tile: one Gaussian, with the sigma that keeps the variance of the double Gaussian of the table.
   Rounding floor(x + 0.5), saturation below 0 and above 4095 (Tile) or 32767 (LAr); pedestals 90 and 8192.
 - **Truth.** Each hit goes to the sample where the peak of its pulse falls, without photoelectron statistics.
