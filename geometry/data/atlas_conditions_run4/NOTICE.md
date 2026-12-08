@@ -22,13 +22,37 @@ Constants: median over the cells of the ring, with the number of cells more than
 | `adc2mev_hg_mc` | MeV per ADC count, high gain, of the official Run 4 simulation with the COOL global tag (the Run 3 electronics): ramp × DAC2uA × uA2MeV / Mphys/Mcal × HVScaleCorr, as Athena 25.0.21 combines them for simulation (`LArRecUtils/python/LArADC2MeVCondAlgConfig.py`) | COOL `/LAR/ElecCalibMC/{Ramp, DAC2uA, uA2MeV, MphysOverMcal, HVScaleCorr}`, same global tag and run |
 | `ramp_hg_mc` | ramp (c1) of the high gain of that simulation | COOL `/LAR/ElecCalibMC/Ramp` |
 | `ramp_r4_hg`, `ramp_r4_lg` | ramp (c1; c0 is zero) of the Phase-II front-end board (FEB 2), high and low gain | CREST, global tag `COND-MC21-SDR-RUN4-06`, tag `LARElecCalibMCRamp-R4-00` |
-| `noise_adc_r4_hg`, `noise_adc_r4_lg` | noise of the FEB 2 in ADC counts | CREST, tag `LARElecCalibMCNoise-R4-00` |
+| `noise_adc_r4_hg`, `noise_adc_r4_lg` | noise of the FEB 2 in ADC counts as stored in CREST; not used for the noise since generator 0.5.0 (see below) | CREST, tag `LARElecCalibMCNoise-R4-00` |
+| `ua_per_gev_mc` | current per deposited energy of the cell, µA per GeV (1000 / uA2MeV); agrees with Tables 3.2 and 3.3 of ATLAS-TDR-027 (p. 27) | COOL `/LAR/ElecCalibMC/uA2MeV` |
+| `na_per_count_r4_hg` | nA per count of the FEB 2 high gain: `ramp_r4_hg` × DAC2uA | CREST ramp and COOL `/LAR/ElecCalibMC/DAC2uA` |
+| `impedance_ohm` | input impedance of the Phase-II preamplifier, 50 or 25 Ω, from the full scale of the high gain (below) | derived |
+| `eni_na_hg` | equivalent input noise (ENI) of the ALFE2 preamplifier and shaper, high gain, nA: 48 at 50 Ω, 153 at 25 Ω, with the ADC of the test board subtracted; `nan` in the HEC | JINST 19 (2024) C04019, arXiv:2402.08901, Table 1 |
+| `noise_mev_hg_mc` | noise per sample of the simulation of the present electronics, high gain, MeV: noise in counts × `adc2mev_hg_mc` | COOL `/LAR/ElecCalibMC/Noise`, tag `LARElecCalibMCNoise-IOVDEP-00`, same global tag and run |
+| `analogue_noise_counts_hg`, `analogue_noise_counts_lg` | analogue noise per sample in counts of the FEB 2, the one the generator uses (below) | derived |
 
 The FEB 2 pedestal is one value for all channels: 8192 ADC counts in both gains (CREST tag `LARElecCalibMCPedestal-R4-00`). MeV per ADC count
 of the FEB 2: `adc2mev_hg_mc * ramp_r4 / ramp_hg_mc`. CREST marks `COND-MC21-SDR-RUN4-06` as scenario "test" ("Migration global tag"):
 these values may change. The CREST payloads are ordered by the LAr online hash; the link to the cells is the simulation cabling
 `/LAR/Identifier/OnOffIdMap`, tag `LARIdentifierOnOffIdMap-012` (the tag Athena 25.0.21 sets for simulation,
 `LArCabling/python/LArCablingConfig.py`).
+
+**LAr noise (generator 0.5.0).** The CREST noise of the FEB 2 (1.4 counts, 9 MeV per sample in the middle layer of the EM barrel) is
+about six times below the published measurements of the Phase-II front end, so the noise is built from those:
+
+- analogue part, high gain: `eni_na_hg` / `na_per_count_r4_hg` counts. In the middle layer of the EM barrel this is about 54 MeV per
+  sample; the Phase-II TDR asks for "the order of 50 MeV on a single sample" there (ATLAS-TDR-027, p. 30).
+- impedance: `na_per_count_r4_hg` takes two values, which put the 24 575 counts above the pedestal at 0.087 and 0.435 mA, the 0.08 mA
+  (50 Ω) and 0.45 mA (25 Ω) of the high gain of ALFE2 (same Table 1). 50 Ω: presampler and front layer; 25 Ω: middle and back layers,
+  EMEC inner wheel and FCal, as in the article (section 2) and in the TDR (pp. 26-27).
+- HEC: its preamplifiers are in the cryostat and are not replaced (ATLAS-TDR-027, pp. 75 and 173), and no noise of its Phase-II chain is
+  published; it takes `noise_mev_hg_mc`, the noise of the present electronics, in energy.
+- low gain: the analogue noise of the high gain, in current (in energy in the HEC), so `analogue_noise_counts_lg` =
+  `analogue_noise_counts_hg` × `ramp_r4_hg` / `ramp_r4_lg`. No low-gain ENI is published: this is a lower bound.
+- ADC part: white, 1.22 counts RMS in both gains, the COLUTA ADC with its inputs shorted (IEEE Open J. Solid-State Circuits Soc. 5 (2025),
+  doi:10.1109/OJSSCS.2025.3573904, p. 13). It is a constant of the generator, not a column.
+
+Limits: the ENI was measured with the nominal detector capacitance (330 pF at 50 Ω, 1.5 nF at 25 Ω) and one peaking time (38 and 46 ns),
+and is used for every cell of that impedance; the correlation between samples of the analogue part is that of the present electronics.
 
 ## `lar_run4_noise_autocorr_by_ring.csv`
 

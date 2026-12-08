@@ -95,13 +95,37 @@ cr = {"ramp_r4_hg": fb(R4["0"][0]).reshape(-1, 2)[:, 1], "ramp_r4_lg": fb(R4["1"
       "noise_adc_r4_hg": fb(N["0"][0]), "noise_adc_r4_lg": fb(N["1"][0])}
 print(f"CREST pedestal (value, second field): high {[float(fb(b)[0]) for b in PED['0'][:2]]}, "
       f"low {[float(fb(b)[0]) for b in PED['1'][:2]]}", flush=True)
-COLS = ["fsampl_mc", "adc2mev_hg_mc", "ramp_hg_mc", "ramp_r4_hg", "ramp_r4_lg", "noise_adc_r4_hg", "noise_adc_r4_lg"]
+# analogue noise of the Phase-II front end (issue #1): the equivalent input noise (ENI) of ALFE2, high gain, without the ADC of the test
+# board, per input impedance (JINST 19 C04019, Table 1). The impedance of a cell is the one its high-gain full scale shows: the CREST ramp
+# times DAC2uA takes two values of current per count, 0.087 and 0.435 mA over the 24 575 counts above the pedestal, the 0.08 mA (50 ohm)
+# and 0.45 mA (25 ohm) of that table. The HEC keeps its cold preamplifiers (ATLAS-TDR-027, pp. 75 and 173), so the ENI of ALFE2 does not
+# apply to it: it takes the noise of the simulation of the present electronics, in energy. The low gain takes the analogue noise of the
+# high gain, in current (in energy in the HEC): no low-gain ENI is published, so this is a lower bound.
+ENI_NA = {50: 48.0, 25: 153.0}
+HG_COUNTS = 32767 - 8192
+noise_mc = lar.read_noise(one("Noise"))[0]
+COLS = ["fsampl_mc", "adc2mev_hg_mc", "ramp_hg_mc", "ramp_r4_hg", "ramp_r4_lg", "noise_adc_r4_hg", "noise_adc_r4_lg",
+        "ua_per_gev_mc", "na_per_count_r4_hg", "impedance_ohm", "eni_na_hg", "noise_mev_hg_mc", "analogue_noise_counts_hg",
+        "analogue_noise_counts_lg"]
 val = {k: {c: [] for c in COLS} for k in lim}
 for x in cells:
     h, r = hash_of[x], lar.rep_of(rep, x)
     v = {"fsampl_mc": fs[fc_of(h)], "ramp_hg_mc": float(ramp[r]["m_vRamp"][1]),
          "adc2mev_hg_mc": float(ramp[r]["m_vRamp"][1]) * float(d2u[r]["m_values"][0]) * float(u2m[r]["m_values"][0]) / float(mpm[r]["m_values"][0]) * float(hv[fc_of(h)]["m_values"][0])}
     v.update({c: float(cr[c][h]) for c in cr})
+    v["ua_per_gev_mc"] = 1000.0 / float(u2m[r]["m_values"][0])
+    v["na_per_count_r4_hg"] = 1000.0 * v["ramp_r4_hg"] * float(d2u[r]["m_values"][0])
+    full_scale_ma = v["na_per_count_r4_hg"] * HG_COUNTS * 1e-6
+    assert abs(full_scale_ma / 0.087 - 1) < 0.05 or abs(full_scale_ma / 0.435 - 1) < 0.05, (hex(x), full_scale_ma)
+    v["impedance_ohm"] = 50.0 if full_scale_ma < 0.2 else 25.0
+    v["noise_mev_hg_mc"] = noise_mc[r] * v["adc2mev_hg_mc"]
+    if ring_of[x][0].startswith("HEC"):
+        v["eni_na_hg"] = float("nan")
+        v["analogue_noise_counts_hg"] = v["noise_mev_hg_mc"] / (v["adc2mev_hg_mc"] * v["ramp_r4_hg"] / v["ramp_hg_mc"])
+    else:
+        v["eni_na_hg"] = ENI_NA[int(v["impedance_ohm"])]
+        v["analogue_noise_counts_hg"] = v["eni_na_hg"] / v["na_per_count_r4_hg"]
+    v["analogue_noise_counts_lg"] = v["analogue_noise_counts_hg"] * v["ramp_r4_hg"] / v["ramp_r4_lg"]
     for c in COLS:
         val[ring_of[x]][c].append(v[c])
 with open(os.path.join(OUT, "lar_run4_constants_by_ring.csv"), "w", newline="\n") as o:
