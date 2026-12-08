@@ -112,6 +112,23 @@ def test_more_than_128_passes_repeat_the_copies():
     assert extra.sum() == n - 3 * (P - 1) and np.all((extra == 0) | (extra == 1)), "the last pass uses an event twice"
 
 
+def test_hard_fraction_default_is_that_of_atlas():
+    assert abs(g.HARD_FRACTION_ATLAS - 0.410 / 210.0) < 1e-15, "the default is not the ATLAS Phase-II weight ratio"
+    A = g.parse(["--library", LIB, "--cell", "LBA14 A8", "--output", os.path.join(WORK, "x.root")])
+    assert A.hard_fraction is None, "--hard-fraction has a default before the library is read"
+    fn = run("hard_default", "--cell", "LBA14 A8", "--seed", "3")
+    import json
+    import ROOT
+    js = lambda f: json.loads(ROOT.TFile.Open(f).Get("parameters_json").GetTitle())  # noqa: E731
+    par = js(fn)
+    assert par["hard_fraction"] == g.HARD_FRACTION_ATLAS and par["hard_fraction_source"] == "atlas_phase2_pileup200", "default not recorded"
+    fn2 = run("hard_option", "--cell", "LBA14 A8", "--seed", "3", "--hard-fraction", "0.5")
+    par2 = js(fn2)
+    assert par2["hard_fraction"] == 0.5 and par2["hard_fraction_source"] == "option", "--hard-fraction does not override the default"
+    n1, n2 = (read(f, "samples", ("n_interactions",))["n_interactions"] for f in (fn, fn2))
+    assert np.array_equal(n1, n2), "the hard fraction changed the number of interactions per bunch crossing"
+
+
 def test_warmup_uses_the_copies_of_the_kept_samples():
     class A:
         seed, mu, reuse, hard_fraction = 5, 0.2, "on", 0.00338

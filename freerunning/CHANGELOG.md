@@ -3,6 +3,16 @@
 The versions of the free-running sequence generator (`generator/generate.py --version`). A change that alters the sequence for the same
 command, library and seed is stated here.
 
+## 1.0.0
+
+- First version in use (Luciano, 2026-12-08).
+- The default hard fraction is that of the ATLAS Phase-II pile-up, 0.410 / (209.590 + 0.410) = 0.195 %, from the weights of its two
+  minimum-bias samples in `Campaigns/PhaseII.py` of the open Athena code (release 25.0, campaign of mu = 200), so that the sequences
+  compare with it (#3). Up to 0.5.0 it was the fraction of the marking of the library, 0.347 % in `run4_2026-12-06`, which
+  `--hard-fraction` still takes. `parameters_json` records `hard_fraction_source`.
+- **The sequences change**: with the same command and seed, the bunch crossings and the number of interactions in each are the same;
+  which interactions are hard, and so the events, change.
+
 ## 0.5.0
 
 - LAr noise from the published measurements of the Phase-II front end instead of the CREST tag `LARElecCalibMCNoise-R4-00`, which is

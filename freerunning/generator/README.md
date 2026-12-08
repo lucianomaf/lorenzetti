@@ -54,7 +54,7 @@ library, with about 100 inclusive and 100 hard events.
 | `--reuse on\|off` | when a sample of the library runs out: rotated and reflected copies (default), or stop |
 | `--crrc-n` (4), `--crrc-tau` (10) | the CR-RC^n pulse of the Tile channels, h(t) = (t / n tau)^n exp(n (1 - t / n tau)): order n, 1 to 100, and time constant tau in ns, at least 1 |
 | `--tile-tail on\|off`, `--tile-tail-tau` | long tail of the Tile pulse (AC coupling, zero area), off by default; time constant 50 us |
-| `--hard-fraction` | hard events per interaction (default: the fraction measured by the marking, which the library writes in `samples.json`) |
+| `--hard-fraction` | hard events per interaction (default: 0.410 / 210, that of the ATLAS Phase-II pile-up; the fraction of the marking of the library is in its `samples.json`) |
 | `--no-hits` | do not write the hits tree |
 | `--library`, `--support`, `--output` | paths |
 
@@ -62,7 +62,7 @@ library, with about 100 inclusive and 100 hard events.
 
 | Tree | One entry per | Content |
 |---|---|---|
-| `parameters` (+ `parameters_json`) | key | version, commit, command, seed, mu, orbits, filling scheme, library and samples, hard fraction, passes over the library and how many of them repeat a copy (`copy_repeats`), options |
+| `parameters` (+ `parameters_json`) | key | version, commit, command, seed, mu, orbits, filling scheme, library and samples, hard fraction and its source (`hard_fraction_source`), passes over the library and how many of them repeat a copy (`copy_repeats`), options |
 | `channels` | channel | index, identifier, name, subdetector, layer, ring, eta, phi, phase, pedestal, counts per MeV of visible energy and noise sigma of each gain |
 | `samples` | 25 ns sample | `n`, `bcid`, `orbit`, `filled`, `n_interactions`; per channel `r_hg`, `r_lg` (integer counts), `saturated_hg`, `saturated_lg`, `a` (truth) |
 | `hits` | hit in the kept samples | channel, sample, visible energy, time, bunch crossing of origin, library event, copy |
@@ -81,7 +81,10 @@ library, with about 100 inclusive and 100 hard events.
 
 - **Bunch crossings.** HL-LHC standard filling scheme (`hllhc_bunch_train_ip1.csv`), with Poisson interactions of mean `--mu` in the
   colliding bunch crossings. Each interaction is hard with probability `--hard-fraction` and inclusive otherwise. By default this is the
-  fraction of hard events in the marking of the inclusive production, read from the library.
+  fraction of the ATLAS Phase-II pile-up, from the weights of its two minimum-bias samples in the open Athena code
+  (`Campaigns/PhaseII.py`, release 25.0, campaign of mu = 200: 0.410 / (209.590 + 0.410), 0.195 %), so that the sequences compare with
+  it. The fraction of the marking of the inclusive production of the library (0.347 % in `run4_2026-12-06`) is a property of the generator
+  of the events, Pythia 8 A3 here; the library keeps it in `samples.json`, and `--hard-fraction` takes it.
 - **Events.** In the kept orbits each event of a sample is used once per pass, in an order shuffled from the seed, with a new shuffle in
   each pass. Pass p uses copy `copy_order[p % 128]`: the event as it is first, then the 127 copies (rotation by k x 2 pi / 64, k = 0..63,
   and reflection between the sides) in an order from the seed, the same copy in the whole detector. From pass 128 on the copies repeat in
