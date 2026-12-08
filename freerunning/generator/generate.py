@@ -5,8 +5,8 @@ conditions of geometry/data/atlas_conditions_run4/.
 
 Method (README.md of this folder):
 - Bunch crossings: the HL-LHC filling scheme (hllhc_bunch_train_ip1.csv), from --first-slot; a Poisson number of interactions of mean --mu
-  in each colliding bunch crossing; each interaction is a hard event with the probability of --hard-fraction (default: the fraction of the marking, in the
-  samples.json of the library), an inclusive one otherwise.
+  in each colliding bunch crossing; each interaction is a hard event with the probability of --hard-fraction (default: that of the ATLAS
+  Phase-II pile-up, HARD_FRACTION_ATLAS), an inclusive one otherwise.
 - Events: in the kept orbits each event of a sample is used once per pass, in an order shuffled from the seed (a new shuffle in each pass);
   pass p uses the symmetry copy copy_order[p % 128] (the event as it is in the first pass, then rotated by k x 2 pi / 64 and reflected
   between the sides), the same copy in the whole detector; from pass 128 on the copies repeat, each pass still with an order of the events
@@ -36,7 +36,11 @@ import cxx  # noqa: E402
 from cells import CLUSTER_DETA, CLUSTER_DPHI, TOWER_LAST, Cells  # noqa: E402
 from library import Library  # noqa: E402
 
-VERSION = "0.5.0"
+VERSION = "1.0.0"
+# hard events per interaction of the ATLAS Phase-II pile-up: the weights of its two minimum-bias samples in the campaign of mu = 200 of the
+# open Athena code, Campaigns/PhaseII.py (release 25.0), MC23PhaseIIPileUp200: NumberOfHighPtMinBias / (NumberOfLowPtMinBias +
+# NumberOfHighPtMinBias) = 0.410 / (209.590 + 0.410); the campaigns of mu = 60 and 140 give the same ratio within their rounding
+HARD_FRACTION_ATLAS = 0.410 / (209.590 + 0.410)
 N_COPIES = 128
 PHOTOSTAT_WINDOW = 62.5  # ns, TileHitVecToCntTool PhotostatWindow
 TS, NBC = cnd.TS, cnd.NBC
@@ -71,8 +75,8 @@ def parse(argv=None):
                    f"least {cnd.TILE_TAU_MIN:g} (default {cnd.TILE_TAU:g})")
     a.add_argument("--tile-tail", choices=("on", "off"), default="off", help="long tail of the Tile pulse (AC coupling); default off")
     a.add_argument("--tile-tail-tau", type=float, default=50.0, help="time constant of the Tile tail, in microseconds (default 50)")
-    a.add_argument("--hard-fraction", type=float, help="hard events per interaction (default: the fraction of the marking, in the "
-                   "samples.json of the library)")
+    a.add_argument("--hard-fraction", type=float, help=f"hard events per interaction (default {HARD_FRACTION_ATLAS:.6g}, that of the ATLAS "
+                   "Phase-II pile-up; the fraction of the marking of the library is hard_fraction in its support/samples.json)")
     a.add_argument("--no-hits", action="store_true", help="do not write the hits tree")
     a.add_argument("--library", required=True, help="the library folder (per_channel/ and support/)")
     a.add_argument("--support", help="the support folder (default: <library>/support)")
@@ -194,11 +198,9 @@ def main(argv=None):
                 print(f"{d['name']}  {d['id']}")
         return 0
     lib = Library(A.library, support)
+    A.hard_fraction_source = "option" if A.hard_fraction is not None else "atlas_phase2_pileup200"
     if A.hard_fraction is None:
-        A.hard_fraction = lib.sample("hard").get("hard_fraction")
-        if A.hard_fraction is None:
-            raise SystemExit("ERROR: the samples.json of the library has no hard_fraction (a library made before make_support.py wrote it); "
-                             "give --hard-fraction")
+        A.hard_fraction = HARD_FRACTION_ATLAS
     cond = cnd.Conditions()
     rsel = np.random.default_rng([A.seed, 4])
     if A.cell is not None:
@@ -342,7 +344,8 @@ def write(A, label, info, setup, chan, r, sat, a_n, hit_rows, slots, colliding, 
     f = ROOT.TFile(A.output, "RECREATE")
     par = dict(version=VERSION, commit=git_commit(), command=" ".join(sys.argv), selection=label, seed=A.seed, mu=A.mu, orbits=A.orbits,
                first_slot=A.first_slot, filling_scheme="25ns_2760b_2748_2492_2574_288bpi_13inj_800ns_bs200ns (hllhc_bunch_train_ip1.csv)",
-               library=os.path.abspath(A.library), samples=lib.samples, hard_fraction=A.hard_fraction, reuse=A.reuse, passes=passes,
+               library=os.path.abspath(A.library), samples=lib.samples, hard_fraction=A.hard_fraction,
+               hard_fraction_source=A.hard_fraction_source, reuse=A.reuse, passes=passes,
                copy_repeats={k: max(0, v - N_COPIES) for k, v in passes.items()},
                truth_unit=A.truth_unit, gains=A.gains, tile_tail=A.tile_tail, tile_tail_tau_us=A.tile_tail_tau if tail else None,
                conditions="geometry/data/atlas_conditions_run4", warmup_samples=W,
