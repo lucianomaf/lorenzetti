@@ -193,7 +193,9 @@ def test_noiseless_samples_are_the_pulse_of_the_hits():
 
         def nonoise(self, *args, _f=f):
             p = _f(self, *args)
-            p["sigma"] = 0.0
+            for k in ("sigma", "sigma_analogue", "sigma_adc"):
+                if k in p:
+                    p[k] = 0.0
             return p
         setattr(cnd.Conditions, name, nonoise)
     keep = g.photostat_scale
@@ -229,16 +231,30 @@ def test_noiseless_samples_are_the_pulse_of_the_hits():
 
 def test_noise():
     fn = run("noise", "--cell", "EMB2 0.5", "--seed", "11", "--mu", "0", "--orbits", "3")
-    r = read(fn)["r_hg"][:, 0].astype(float)
+    rl = read(fn)
     cond = cnd.Conditions()
     cells = Cells(os.path.join(LIB, "support"))
     d = cells.get(channels(fn)[0])
-    p = cond.lar(d["layer"], d["ring"], "hg")
-    x = r - r.mean()
-    rho = [float(np.mean(x[:-k] * x[k:]) / np.mean(x * x)) for k in (1, 2, 3, 4)]
-    assert abs(r.mean() - p["pedestal"]) < 0.05, "LAr pedestal"
-    assert abs(math.sqrt(np.var(r) - 1 / 12) / p["sigma"] - 1) < 0.05, "LAr sigma"
-    assert np.allclose(rho, p["rho"], atol=0.05), f"LAr correlation {np.round(rho, 3)} against {p['rho']}"
+    for gain in ("hg", "lg"):
+        r = rl[f"r_{gain}"][:, 0].astype(float)
+        p = cond.lar(d["layer"], d["ring"], gain)
+        # the analogue part carries the correlation of the ring; the ADC part and the rounding are white
+        assert abs(p["sigma"] - math.hypot(p["sigma_analogue"], cnd.LAR_ADC_NOISE)) < 1e-12, f"LAr sigma of the two parts {gain}"
+        var = p["sigma"] ** 2 + 1 / 12
+        x = r - r.mean()
+        rho = [float(np.mean(x[:-k] * x[k:]) / np.mean(x * x)) for k in (1, 2, 3, 4)]
+        assert abs(r.mean() - p["pedestal"]) < 0.05, f"LAr pedestal {gain}"
+        assert abs(math.sqrt(np.var(r) / var) - 1) < 0.05, f"LAr sigma {gain}"
+        assert np.allclose(rho, np.array(p["rho"]) * p["sigma_analogue"] ** 2 / var, atol=0.05), f"LAr correlation {gain} {np.round(rho, 3)}"
+    # the table: ALFE2 input noise over the current per count; EM barrel middle layer near the 50 MeV per sample of ATLAS-TDR-027 (p. 30)
+    c = cond.lar_const[(d["layer"], d["ring"])]
+    assert float(c["impedance_ohm"]) == 25 and float(c["eni_na_hg"]) == 153, "EMB2 takes the 25 ohm input noise"
+    assert abs(float(c["analogue_noise_counts_hg"]) / (153.0 / float(c["na_per_count_r4_hg"])) - 1) < 1e-6, "ENI over the current per count"
+    mev = float(c["analogue_noise_counts_hg"]) * float(c["adc2mev_hg_mc"]) * float(c["ramp_r4_hg"]) / float(c["ramp_hg_mc"])
+    assert 40 < mev < 70, f"EMB2 analogue noise of {mev:.1f} MeV per sample"
+    ph, pl = cond.lar(d["layer"], d["ring"], "hg"), cond.lar(d["layer"], d["ring"], "lg")
+    ratio = float(c["ramp_r4_lg"]) / float(c["ramp_r4_hg"])
+    assert abs(ph["sigma_analogue"] / pl["sigma_analogue"] / ratio - 1) < 1e-6, "low gain: the same input noise"
     fn = run("noise_tile", "--cell", "LBA14 A8", "--seed", "11", "--mu", "0", "--orbits", "3")
     rr = read(fn)
     for gain in ("hg", "lg"):

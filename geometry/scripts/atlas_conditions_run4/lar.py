@@ -183,6 +183,29 @@ def read_fsampl(pool):
     return out
 
 
+def read_noise(pool):
+    """{gain: {(FEB, channel): noise in ADC counts}} of the LArConditionsSubset<LArNoiseP> of the simulation, one entry per gain. The
+    values are written member-wise: a 12-byte header and, per board, the count and the float32 values (big-endian); zero where the
+    symmetrised simulation has no value (only the representative channels have one)"""
+    t = uproot.open(pool)["CollectionTreeLArConditionsSubset<LArNoiseP>"]
+    top = "LArConditionsSubset_LArNoiseP_/"
+    gains = t[top + "m_gain"].array(library="np")
+    boards = t[top + "m_subset/m_subset.first"].array(library="np")
+    br = t[top + "m_subset/m_subset.second"]
+    out = {}
+    for i, g in enumerate(gains.tolist()):
+        x, p, d = bytes(br.basket(i).data), 12, {}
+        for f in boards[i].tolist():
+            c = struct.unpack(">I", x[p:p + 4])[0]
+            v = np.frombuffer(x, ">f4", count=c, offset=p + 4)
+            for ch in np.flatnonzero(v).tolist():
+                d[(int(f), ch)] = float(v[ch])
+            p += 4 + 4 * c
+        assert p == len(x), (p, len(x))
+        out[int(g)] = d
+    return out
+
+
 def representatives(ramp, feb_rank, offline):
     """{(detector, |barrel_ec|, sampling, region, eta): {phi: (FEB, channel)}}: the representative channels of the symmetrised
     simulation constants, from the channels of the ramp"""

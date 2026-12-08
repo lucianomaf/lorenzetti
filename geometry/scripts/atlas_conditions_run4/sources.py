@@ -89,7 +89,7 @@ def pool_refs(refs):
 def resolve():
     src = {"mc_global": MC_GLOBAL, "mc_run": MC_RUN, "data_global": DATA_GLOBAL, "data_run": DATA_RUN, "lar_mc": {}}
     # LAr simulation folders (COOLOFL_LAR / OFLP200), tags from the global tag
-    for f in ("fSampl", "DAC2uA", "uA2MeV", "MphysOverMcal", "Ramp", "HVScaleCorr", "AutoCorr"):
+    for f in ("fSampl", "DAC2uA", "uA2MeV", "MphysOverMcal", "Ramp", "HVScaleCorr", "AutoCorr", "Noise"):
         path = f"/LAR/ElecCalibMC/{f}"
         tag = tag_in_global("COOLOFL_LAR", "OFLP200", path, MC_GLOBAL)
         refs = pool_refs(payload("COOLOFL_LAR", "OFLP200", path, tag, MC_RUN, "PoolRef"))

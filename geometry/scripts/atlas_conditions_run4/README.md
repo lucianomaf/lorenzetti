@@ -52,7 +52,7 @@ python3 phase_by_ring.py '' prod/a3_hard_v1/frhits/*.FRHITS.root   # -> work/tab
 | `tile_scale.py` | the Tile MeV per count and photoelectrons per GeV of the simulation, per ring |
 | `bunch_train.py` | the HL-LHC bunch pattern at IP1, from the public filling scheme |
 | `phase_by_ring.py` | the sampling phase per ring, from the free-running hits of Lorenzetti |
-| `make_lar_tables.py` | the three LAr tables per ring |
+| `make_lar_tables.py` | the three LAr tables per ring, with the analogue noise of the Phase-II front end from its published input noise |
 
 ## Optional check inside ATLAS (21 November 2026)
 
