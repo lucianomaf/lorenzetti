@@ -101,8 +101,11 @@ library, with about 100 inclusive and 100 hard events.
   are made together.
 - **Scale.** LAr: counts = E_visible / fsampl / (adc2mev_hg_mc x ramp_r4 / ramp_hg_mc). Tile: counts = E_visible x sampling fraction /
   (MeV per count of the Run 4 simulation x 0.525), with 40 times fewer counts in the low gain.
-- **Noise and digitisation.** LAr: white Gaussian noise through an AR(4) filter that reproduces the correlation of the ring at lags 1-4,
-  with the sigma of the Phase-II front end. Tile: one Gaussian, with the sigma that keeps the variance of the double Gaussian of the table.
+- **Noise and digitisation.** LAr: two independent parts. The analogue one is white Gaussian noise through an AR(4) filter that reproduces
+  the correlation of the ring at lags 1-4, with the sigma of the published input noise of the Phase-II preamplifier (the noise of the
+  present electronics in the HEC, whose cold preamplifiers stay); the other is the white noise of the ADC, 1.22 counts. The noise sigma of
+  the `channels` tree is the two in quadrature. The low gain takes the analogue noise of the high gain, a lower bound (sources and
+  limits in the `NOTICE.md` of the tables). Tile: one Gaussian, with the sigma that keeps the variance of the double Gaussian of the table.
   Rounding floor(x + 0.5), saturation below 0 and above 4095 (Tile) or 32767 (LAr); pedestals 90 and 8192.
 - **Truth.** Each hit goes to the sample where the peak of its pulse falls, without photoelectron statistics.
 - **Reproducibility.** The interactions and events come from one stream for the whole detector. The noise and the photoelectron

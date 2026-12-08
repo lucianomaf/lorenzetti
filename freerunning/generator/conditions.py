@@ -2,8 +2,9 @@
 
 Per channel and gain: counts per MeV of visible energy, pedestal, top of the ADC, pulse (peak 1 at t = 0, ns), noise, sampling phase (ns).
 - LAr: counts = E_visible / fsampl / (adc2mev_hg_mc x ramp_r4_gain / ramp_hg_mc), the MeV per count of the Phase-II front end; low gain:
-  the medium-gain rows of the pulse and noise-correlation tables; noise: white Gaussian through an autoregressive filter of order 4 that
-  reproduces the correlation of the ring at lags 1 to 4 (Yule-Walker), with the sigma of the front end; 15-bit ADC, pedestal 8192.
+  the medium-gain rows of the pulse and noise-correlation tables; noise: two independent parts, the analogue one (white Gaussian through
+  an autoregressive filter of order 4 that reproduces the correlation of the ring at lags 1 to 4, Yule-Walker, with the sigma of the
+  front end in counts, `analogue_noise_counts_*` of the table) and the white one of the ADC (LAR_ADC_NOISE); 15-bit ADC, pedestal 8192.
 - Tile: counts_hg = E_visible x sampling fraction / (MeV per count of the Run 4 simulation x 0.525), low gain 40 times fewer counts;
   pulse CR-RC^n (n and tau from generate.py, default n = 4, tau = 10 ns), optionally with a first-order AC coupling (long tail); noise: one Gaussian, the sigma that keeps the variance
   of the double Gaussian of the table; photoelectrons per MeV of visible energy for the photoelectron statistics; 12-bit ADC, pedestal 90.
@@ -21,6 +22,7 @@ DATA = os.path.join(HERE, "..", "..", "geometry", "data", "atlas_conditions_run4
 
 TS, NBC = 25.0, 3564
 LAR_PEDESTAL, LAR_TOP = 8192.0, 32767
+LAR_ADC_NOISE = 1.22  # counts RMS of the COLUTA ADC with its inputs shorted, both gains (IEEE OJSSCS 5 (2025), doi:10.1109/OJSSCS.2025.3573904)
 TILE_PEDESTAL, TILE_TOP = 90.0, 4095
 TILE_FENICS_SCALE = (26.25 / 12.5) * (1023.0 / 4095.0)  # MeV per count of the FENICS high gain over that of the present electronics
 TILE_GAIN_RATIO = 40.0
@@ -114,9 +116,11 @@ class Conditions:
         ramp = float(c["ramp_r4_hg" if gain == "hg" else "ramp_r4_lg"])
         mev_per_count = float(c["adc2mev_hg_mc"]) * ramp / float(c["ramp_hg_mc"])
         t, w = self.lar_pulse[(layer, ring, g)]
+        analogue = float(c["analogue_noise_counts_hg" if gain == "hg" else "analogue_noise_counts_lg"])
         return dict(counts_per_visible_mev=1.0 / (float(c["fsampl_mc"]) * mev_per_count), visible_to_total=1.0 / float(c["fsampl_mc"]),
                     pedestal=LAR_PEDESTAL, top=LAR_TOP, pulse_t=t, pulse_w=w,
-                    sigma=float(c["noise_adc_r4_hg" if gain == "hg" else "noise_adc_r4_lg"]), rho=self.lar_rho[(layer, ring, g)],
+                    sigma=math.hypot(analogue, LAR_ADC_NOISE), sigma_analogue=analogue, sigma_adc=LAR_ADC_NOISE,
+                    rho=self.lar_rho[(layer, ring, g)],
                     phase=self.lar_phase[(layer, ring)])
 
     # ---------------------------------------------------------------- Tile
@@ -144,12 +148,13 @@ def ar4(rho):
     return a, var
 
 
-def lar_noise(rng, n, sigma, rho, burn=200):
-    """n samples of the correlated LAr noise: white Gaussian through the AR(4) filter, scaled to sigma"""
+def lar_noise(rng, n, sigma, rho, sigma_adc=0.0, burn=200):
+    """n samples of the LAr noise: the analogue part, white Gaussian through the AR(4) filter, scaled to sigma, plus the white noise of
+    the ADC (sigma_adc), drawn after it from the same stream"""
     a, var = ar4(rho)
     e = rng.normal(0.0, math.sqrt(var), n + burn)
     y = np.zeros(n + burn)
     a1, a2, a3, a4 = (float(x) for x in a)
     # y[i] = a1 y[i-1] + a2 y[i-2] + a3 y[i-3] + a4 y[i-4] + e[i] from i = 4, in C++ (the same operations as the loop)
     cxx.load().lzt_ar4(e, n + burn, a1, a2, a3, a4, y)
-    return sigma * y[burn:]
+    return sigma * y[burn:] + (rng.normal(0.0, sigma_adc, n) if sigma_adc > 0 else 0.0)

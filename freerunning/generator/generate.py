@@ -36,7 +36,7 @@ import cxx  # noqa: E402
 from cells import CLUSTER_DETA, CLUSTER_DPHI, TOWER_LAST, Cells  # noqa: E402
 from library import Library  # noqa: E402
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 N_COPIES = 128
 PHOTOSTAT_WINDOW = 62.5  # ns, TileHitVecToCntTool PhotostatWindow
 TS, NBC = cnd.TS, cnd.NBC
@@ -316,7 +316,7 @@ def main(argv=None):
                                       minlength=Ntot)
                     cxx.load().lzt_exp_sum(inj, Ntot, math.exp(-TS / tail.tau), y)  # acc = acc f + inj[i]; y[i] += acc
             rn = channel_rng(A.seed, 2, d["id"], gi + 1 if gain == "lg" else 0)
-            noise = cnd.lar_noise(rn, K, p["sigma"], p["rho"]) if d["det"] == "lar" else rn.normal(0.0, p["sigma"], K)
+            noise = cnd.lar_noise(rn, K, p["sigma_analogue"], p["rho"], p["sigma_adc"]) if d["det"] == "lar" else rn.normal(0.0, p["sigma"], K)
             q = np.floor(p["pedestal"] + y[W:W + K] + noise + 0.5)
             sat[gain][:, c] = (q < 0) | (q > p["top"])
             r[gain][:, c] = np.clip(q, 0, p["top"])
@@ -349,7 +349,7 @@ def write(A, label, info, setup, chan, r, sat, a_n, hit_rows, slots, colliding, 
                tile_pulse=f"CR-RC^{A.crrc_n}, tau {A.crrc_tau:g} ns: h(t) = (t / n tau)^n exp(n (1 - t / n tau)), peak 1 at n tau = "
                f"{A.crrc_n * A.crrc_tau:g} ns after its start, until it falls below {cnd.TILE_PULSE_END:g} of its peak",
                crrc_n=int(A.crrc_n), crrc_tau_ns=float(A.crrc_tau), tile_noise="one Gaussian, sigma keeping the variance of the double Gaussian",
-               lar_noise="AR(4) from the correlation of the ring at lags 1-4", photostatistics="TileHitVecToCntTool type 2, per channel and bunch crossing")
+               lar_noise="analogue part, AR(4) from the correlation of the ring at lags 1-4, plus the white noise of the ADC", photostatistics="TileHitVecToCntTool type 2, per channel and bunch crossing")
     js = json.dumps(par, indent=1)
     ROOT.TNamed("parameters_json", js).Write()
     tp = ROOT.TTree("parameters", "parameters of the run")
